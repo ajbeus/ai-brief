@@ -37,6 +37,17 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Name "YourName"
 4. runs one fetch, loads the widget and pins it to the desktop
 5. registers two scheduled tasks: `AIBrief - Daily 7AM` and `AIBrief - At Logon`
 
+**Where the skin goes.** Rainmeter's Skins folder isn't always in `%USERPROFILE%\Documents`. OneDrive or folder redirection
+can move it. Setup tries these in order and uses the first one that exists:
+1. `SkinPath` from `%APPDATA%\Rainmeter\Rainmeter.ini`
+2. `%USERPROFILE%\Documents\Rainmeter\Skins`
+3. your real Documents folder (wherever Windows has redirected it) plus `\Rainmeter\Skins`
+
+If none of them exist, setup installs Rainmeter (if needed) and launches it once, so that Rainmeter creates its folder.
+Then it checks again. It prints the folder it chose and saves it as `skins_dir` in `config.json`, so `fetch_news.py` writes
+to the same place. Setup ends with a check that `AIBrief.ini` and `news.inc` are both there. To see which folder it would
+pick without installing anything, run `setup.ps1 -ResolveOnly`.
+
 If you leave out `-Name`, setup asks for your name. Press Enter to skip it, and the greeting will just say "Good morning".
 To change the name later, run `setup.ps1 -Name NewName`, or edit `user_name` in `config.json`.
 
@@ -60,6 +71,7 @@ The greeting is worked out live from your clock: morning from 5 AM, afternoon fr
 | Key | Meaning |
 |---|---|
 | `user_name` | Name used in the greeting. Leave it empty for no name. |
+| `skins_dir` | Rainmeter Skins folder. Setup fills this in, so you normally leave it alone. |
 | `ranker` | `heuristic` (default), `ollama`, or `claude` (a placeholder that falls back to heuristic) |
 | `top_n`, `lookback_hours`, `max_per_source` | Stories shown, how many hours back the daily brief looks, and the most stories allowed from one source |
 | `heuristic.*` | Scoring weights and keywords (see below) |

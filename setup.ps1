@@ -1,38 +1,102 @@
-<#
+﻿<#
   AI Brief setup. Run from this folder in PowerShell:
       powershell -ExecutionPolicy Bypass -File .\setup.ps1             # install / update
       powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Name Sam   # set the name in the greeting
       powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Uninstall  # remove tasks + skin
+      powershell -ExecutionPolicy Bypass -File .\setup.ps1 -ResolveOnly  # just show where the skin would go
   Safe to re-run. Ranking is free (config.json "ranker"); no API keys needed.
 #>
-param([switch]$Uninstall, [switch]$SkipFetch, [string]$Name)
+param([switch]$Uninstall, [switch]$SkipFetch, [string]$Name, [switch]$ResolveOnly)
 
 $ErrorActionPreference = 'Stop'
 $ProjectDir = $PSScriptRoot
 $VenvPy     = Join-Path $ProjectDir '.venv\Scripts\python.exe'
 $VenvPyw    = Join-Path $ProjectDir '.venv\Scripts\pythonw.exe'
 $RmExe      = Join-Path $env:ProgramFiles 'Rainmeter\Rainmeter.exe'
+if (-not (Test-Path $RmExe) -and ${env:ProgramFiles(x86)} -and (Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Rainmeter\Rainmeter.exe'))) {
+    $RmExe = Join-Path ${env:ProgramFiles(x86)} 'Rainmeter\Rainmeter.exe'
+}
 $RmIni      = Join-Path $env:APPDATA 'Rainmeter\Rainmeter.ini'
 $TaskNames  = @('AIBrief - Daily 7AM', 'AIBrief - At Logon')
 
 function Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 
-function Get-SkinsDir {
-    if (Test-Path $RmIni) {
-        $line = Get-Content $RmIni | Where-Object { $_ -match '^\s*SkinPath\s*=' } | Select-Object -First 1
-        if ($line) { return [Environment]::ExpandEnvironmentVariables(($line -split '=', 2)[1].Trim()) }
+# ------------------------------------------------------------------ Rainmeter skins folder
+# Rainmeter's Skins folder is NOT always %USERPROFILE%\Documents (OneDrive / folder redirection moves it),
+# so try, in order: (a) SkinPath in Rainmeter.ini, (b) %USERPROFILE%\Documents\Rainmeter\Skins,
+# (c) the real "My Documents" folder\Rainmeter\Skins. The first one that exists wins.
+function Get-IniSkinPath {
+    if (-not (Test-Path $RmIni)) { return $null }
+    $line = Get-Content $RmIni | Where-Object { $_ -match '^\s*SkinPath\s*=' } | Select-Object -First 1
+    if (-not $line) { return $null }
+    $p = [Environment]::ExpandEnvironmentVariables(($line -split '=', 2)[1].Trim()).TrimEnd('\')
+    if ($p) { return $p } else { return $null }
+}
+
+function Get-SkinsCandidates {
+    $list = @()
+    $ini = Get-IniSkinPath
+    if ($ini) { $list += [pscustomobject]@{ Label = 'a. SkinPath in Rainmeter.ini'; Path = $ini } }
+    $list += [pscustomobject]@{ Label = 'b. %USERPROFILE%\Documents'; Path = (Join-Path $env:USERPROFILE 'Documents\Rainmeter\Skins') }
+    $myDocs = [Environment]::GetFolderPath('MyDocuments')
+    if ($myDocs) { $list += [pscustomobject]@{ Label = 'c. MyDocuments (follows OneDrive)'; Path = (Join-Path $myDocs 'Rainmeter\Skins') } }
+    return $list
+}
+
+function Find-SkinsDir([switch]$Quiet) {
+    foreach ($c in Get-SkinsCandidates) {
+        $exists = Test-Path -LiteralPath $c.Path -PathType Container
+        if (-not $Quiet) { Write-Host ("    {0,-36} {1}  [{2}]" -f $c.Label, $c.Path, $(if ($exists) { 'exists' } else { 'missing' })) }
+        if ($exists) { return $c.Path }
     }
-    return Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Rainmeter\Skins'
+    return $null
+}
+
+function Install-Rainmeter {
+    if (Test-Path $RmExe) { return }
+    Write-Host 'Rainmeter is not installed; installing it with winget...'
+    winget install --id Rainmeter.Rainmeter -e --silent --accept-package-agreements --accept-source-agreements
+    if (-not (Test-Path $RmExe)) { throw 'Rainmeter install failed. Install it from https://www.rainmeter.net and re-run setup.ps1.' }
+}
+
+function Resolve-SkinsDir {
+    Write-Host '    Looking for the Rainmeter Skins folder:'
+    $dir = Find-SkinsDir
+    if ($dir) { return $dir }
+
+    # None exist yet: Rainmeter creates its ini and Skins folder on first launch.
+    Install-Rainmeter
+    if (-not (Test-RainmeterRunning)) { Write-Host '    Launching Rainmeter once so it creates its Skins folder...'; Start-Process $RmExe }
+    for ($i = 0; $i -lt 15 -and -not (Test-Path $RmIni); $i++) { Start-Sleep 1 }
+    Start-Sleep 2   # let it finish writing
+    Write-Host '    Re-checking:'
+    $dir = Find-SkinsDir
+    if ($dir) { return $dir }
+
+    # Still nothing: use where Rainmeter will look (its ini SkinPath, else the real Documents folder) and create it.
+    $ini = Get-IniSkinPath
+    if ($ini) { return $ini }
+    $last = (Get-SkinsCandidates)[-1].Path
+    Write-Host "    No Skins folder found; creating Rainmeter's default: $last" -ForegroundColor Yellow
+    return $last
 }
 
 function Test-RainmeterRunning { [bool](Get-Process Rainmeter -ErrorAction SilentlyContinue) }
+
+if ($ResolveOnly) {
+    $d = Resolve-SkinsDir
+    Write-Host "Resolved Skins folder: $d" -ForegroundColor Green
+    Write-Host "AIBrief would be installed to: $(Join-Path $d 'AIBrief')"
+    exit 0
+}
 
 # ------------------------------------------------------------------ uninstall
 if ($Uninstall) {
     Step 'Removing scheduled tasks'
     foreach ($t in $TaskNames) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
     if (Test-RainmeterRunning) { & $RmExe '!DeactivateConfig' 'AIBrief'; Start-Sleep 2 }
-    $dest = Join-Path (Get-SkinsDir) 'AIBrief'
+    $configured = if (Test-Path $VenvPy) { & $VenvPy (Join-Path $ProjectDir 'fetch_news.py') --get-skin-dir } else { $null }
+    $dest = if ($configured) { $configured } else { Join-Path (Resolve-SkinsDir) 'AIBrief' }
     if (Test-Path $dest) { Step "Removing skin folder $dest"; Remove-Item $dest -Recurse -Force }
     Write-Host "Done. The project folder ($ProjectDir) and Rainmeter itself were left in place."
     Write-Host "To remove Rainmeter too:  winget uninstall Rainmeter.Rainmeter"
@@ -64,23 +128,22 @@ if ($Name) {
 } elseif ($current) { Write-Host "Greeting name: $current" }
 else { Write-Host 'No name set; the widget will just say "Good morning". Re-run with -Name <you> to add one.' }
 
-# ------------------------------------------------------------------ Rainmeter
+# ------------------------------------------------------------------ Rainmeter + skins folder
 Step 'Rainmeter'
-if (-not (Test-Path $RmExe)) {
-    Write-Host 'Installing Rainmeter with winget...'
-    winget install --id Rainmeter.Rainmeter -e --silent --accept-package-agreements --accept-source-agreements
-    if (-not (Test-Path $RmExe)) { throw "Rainmeter install failed. Install it from https://www.rainmeter.net and re-run." }
-}
-if (-not (Test-Path $RmIni)) {   # first launch creates Rainmeter.ini and the Skins folder
-    Start-Process $RmExe; Start-Sleep 6
-}
-
-$SkinsDir = Get-SkinsDir
+$SkinsDir = Resolve-SkinsDir
+Install-Rainmeter
 $Dest     = Join-Path $SkinsDir 'AIBrief'
 $Res      = Join-Path $Dest '@Resources'
+Write-Host "    Skins folder: $SkinsDir" -ForegroundColor Green
+Write-Host "    Installing AIBrief to: $Dest" -ForegroundColor Green
+
+# Tell fetch_news.py where to write news.inc (must match where the skin's @Include looks)
+& $VenvPy (Join-Path $ProjectDir 'fetch_news.py') --set-skins-dir $SkinsDir
+if ($LASTEXITCODE -ne 0) { throw 'Could not save skins_dir to config.json' }
+
 Step "Copying skin to $Dest"
-New-Item -ItemType Directory -Force $Res | Out-Null
-Copy-Item (Join-Path $ProjectDir 'skin\AIBrief\AIBrief.ini') $Dest -Force
+foreach ($d in @($SkinsDir, $Dest, $Res)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+Copy-Item -LiteralPath (Join-Path $ProjectDir 'skin\AIBrief\AIBrief.ini') -Destination (Join-Path $Dest 'AIBrief.ini') -Force
 
 # paths.inc: always regenerated, tells the skin where python and the script live
 @"
@@ -146,4 +209,19 @@ Register-ScheduledTask -TaskName $TaskNames[1] -Action $action -Trigger $logon -
     -Description 'Fetch the AI Brief Rainmeter widget news at logon.' -Force | Out-Null
 
 Get-ScheduledTask -TaskName 'AIBrief*' | Select-Object TaskName, State | Format-Table -AutoSize
+
+# ------------------------------------------------------------------ final check
+Step 'Final check'
+$fetchDir = & $VenvPy (Join-Path $ProjectDir 'fetch_news.py') --get-skin-dir
+$checks = @(
+    @{ Name = 'AIBrief.ini';                          Ok = (Test-Path -LiteralPath (Join-Path $Dest 'AIBrief.ini')) },
+    @{ Name = '@Resources\news.inc';                  Ok = (Test-Path -LiteralPath (Join-Path $Res 'news.inc')) },
+    @{ Name = 'fetch_news.py writes to this folder';  Ok = ((Resolve-Path -LiteralPath $fetchDir -ErrorAction SilentlyContinue).Path -eq (Resolve-Path -LiteralPath $Dest).Path) }
+)
+$failed = $false
+foreach ($c in $checks) {
+    if ($c.Ok) { Write-Host "    OK    $($c.Name)" -ForegroundColor Green } else { Write-Host "    FAIL  $($c.Name)" -ForegroundColor Red; $failed = $true }
+}
+Write-Host "    Skin folder: $Dest"
+if ($failed) { Write-Host 'Setup finished with problems (see FAIL lines above).' -ForegroundColor Red; exit 1 }
 Write-Host "Setup complete. Skin: $Dest" -ForegroundColor Green

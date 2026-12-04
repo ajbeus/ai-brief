@@ -1,6 +1,7 @@
 {
-  "_comment": "Copy to config.json (setup.ps1 does this) and edit. ranker: heuristic (default, free) | ollama (heuristic picks + local model rewrites the 'why it matters' lines) | claude (stub, not implemented; falls back to heuristic).",
+  "_comment": "Copy to config.json (setup.ps1 does this) and edit. ranker: heuristic (default, free) | ollama (heuristic picks + local model rewrites the 'why it matters' lines) | claude (stub, not implemented; falls back to heuristic). skins_dir: Rainmeter Skins folder; setup.ps1 fills it in (leave empty).",
   "user_name": "",
+  "skins_dir": "",
   "ranker": "heuristic",
   "top_n": 6,
   "lookback_hours": 36,

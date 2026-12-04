@@ -119,9 +119,16 @@ def rainmeter_skins_dir() -> Path:
     return documents_dir() / "Rainmeter" / "Skins"
 
 
-def skin_dir() -> Path:
+def skin_dir(cfg: dict | None = None) -> Path:
+    """Installed AIBrief skin folder. Order: AIBRIEF_SKIN_DIR env var, then config.json "skins_dir"
+    (written by setup.ps1 after it resolves where Rainmeter's skins actually live), then a best guess."""
     override = os.environ.get("AIBRIEF_SKIN_DIR")
-    return Path(override) if override else rainmeter_skins_dir() / "AIBrief"
+    if override:
+        return Path(override)
+    configured = str((cfg or load_config()).get("skins_dir") or "").strip()
+    if configured:
+        return Path(os.path.expandvars(configured)) / "AIBrief"
+    return rainmeter_skins_dir() / "AIBrief"
 
 
 # --------------------------------------------------------------------------- text helpers
@@ -644,14 +651,22 @@ def main() -> int:
                     help="which brief to build (default both; weekly only if enabled in config)")
     ap.add_argument("--set-name", metavar="NAME", help="save the greeting name in config.json and exit")
     ap.add_argument("--get-name", action="store_true", help="print the greeting name from config and exit")
+    ap.add_argument("--set-skins-dir", metavar="PATH", help="save Rainmeter's Skins folder in config.json and exit")
+    ap.add_argument("--get-skin-dir", action="store_true", help="print the AIBrief skin folder this script writes to")
     args = ap.parse_args()
     if args.get_name:
         print(load_config().get("user_name", ""))
         return 0
-    if args.set_name is not None:
+    if args.get_skin_dir:
+        print(skin_dir())
+        return 0
+    if args.set_name is not None or args.set_skins_dir is not None:
         src = CONFIG_FILE if CONFIG_FILE.exists() else CONFIG_EXAMPLE
         data = json.loads(src.read_text(encoding="utf-8-sig"))
-        data["user_name"] = args.set_name.strip()
+        if args.set_name is not None:
+            data["user_name"] = args.set_name.strip()
+        if args.set_skins_dir is not None:
+            data["skins_dir"] = args.set_skins_dir.strip()
         atomic_write(CONFIG_FILE, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         return 0
     setup_logging()
@@ -662,7 +677,7 @@ def main() -> int:
     ranker = args.ranker or cfg.get("ranker", "heuristic")
     hours = float(cfg["lookback_hours"])
     sources = load_sources()
-    out_dir = skin_dir() / "@Resources"
+    out_dir = skin_dir(cfg) / "@Resources"
     HISTORY_DIR.mkdir(exist_ok=True)
     log.info("=== run start (ranker=%s, mode=%s) ===", ranker, args.mode)
     rc = 0
