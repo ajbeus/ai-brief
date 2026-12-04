@@ -1,0 +1,12 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Personal / generated (created locally by setup.ps1 and fetch_news.py)
+config.json
+brief_history/
+fetch_news.log*
+*.tmp
+widget_screenshot.png
+skin/AIBrief/@Resources/*.inc

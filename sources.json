@@ -1,0 +1,29 @@
+﻿{
+  "_comment": "Edit freely. type: rss | hn_algolia | hf_papers. weight: source importance in the heuristic score (primary labs 10, curated aggregators 6, general tech news 3, raw paper feeds 2). limit: max items from that source. ai_filter: true keeps only items mentioning AI terms (for general tech feeds). enabled: false skips a source without deleting it.",
+  "sources": [
+    {"name": "Anthropic", "type": "rss", "url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml", "weight": 10, "enabled": true, "note": "no official RSS; community mirror of anthropic.com/news"},
+    {"name": "Anthropic Research", "type": "rss", "url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml", "weight": 9, "enabled": true, "note": "community mirror of anthropic.com/research"},
+    {"name": "OpenAI", "type": "rss", "url": "https://openai.com/news/rss.xml", "weight": 10, "enabled": true},
+    {"name": "Google DeepMind", "type": "rss", "url": "https://deepmind.google/blog/rss.xml", "weight": 10, "enabled": true},
+    {"name": "Google AI", "type": "rss", "url": "https://blog.google/technology/ai/rss/", "weight": 8, "enabled": true},
+    {"name": "Google Research", "type": "rss", "url": "https://research.google/blog/rss/", "weight": 8, "enabled": true},
+    {"name": "Meta AI", "type": "rss", "url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_meta_ai.xml", "weight": 9, "enabled": true, "note": "no official RSS; community mirror of ai.meta.com/blog"},
+    {"name": "Hugging Face", "type": "rss", "url": "https://huggingface.co/blog/feed.xml", "weight": 7, "enabled": true},
+
+    {"name": "Techmeme", "type": "rss", "url": "https://www.techmeme.com/feed.xml", "weight": 6, "ai_filter": true, "enabled": true},
+    {"name": "HF Daily Papers", "type": "hf_papers", "url": "https://huggingface.co/api/daily_papers?limit=100", "weight": 3, "limit": 10, "enabled": true},
+    {"name": "Import AI", "type": "rss", "url": "https://importai.substack.com/feed", "weight": 6, "enabled": true},
+    {"name": "The Batch", "type": "rss", "url": "https://charonhub.deeplearning.ai/rss/", "weight": 6, "enabled": true, "note": "deeplearning.ai's own feed host; the-batch/feed URLs are 404"},
+    {"name": "TLDR AI", "type": "rss", "url": "https://tldr.tech/api/rss/ai", "weight": 5, "enabled": true},
+    {"name": "Hacker News", "type": "hn_algolia", "query": "AI OR LLM OR Claude OR GPT OR Gemini", "hours": 24, "limit": 30, "weight": 3, "enabled": true},
+    {"name": "r/MachineLearning", "type": "rss", "url": "https://www.reddit.com/r/MachineLearning/top/.rss?t=day", "weight": 4, "enabled": false, "note": "disabled: Reddit often returns 404/429 to unauthenticated feed readers; try enabling it"},
+    {"name": "r/LocalLLaMA", "type": "rss", "url": "https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day", "weight": 4, "enabled": false, "note": "disabled: same Reddit limitation"},
+
+    {"name": "TechCrunch", "type": "rss", "url": "https://techcrunch.com/category/artificial-intelligence/feed/", "weight": 3, "enabled": true},
+    {"name": "The Verge", "type": "rss", "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "weight": 3, "enabled": true},
+    {"name": "Ars Technica", "type": "rss", "url": "https://arstechnica.com/ai/feed/", "weight": 3, "enabled": true},
+
+    {"name": "arXiv cs.AI", "type": "rss", "url": "https://rss.arxiv.org/rss/cs.AI", "weight": 2, "limit": 15, "enabled": true},
+    {"name": "arXiv cs.LG", "type": "rss", "url": "https://rss.arxiv.org/rss/cs.LG", "weight": 2, "limit": 15, "enabled": true}
+  ]
+}
