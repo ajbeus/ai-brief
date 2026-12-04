@@ -5,17 +5,22 @@
       powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Uninstall  # remove tasks + skin
       powershell -ExecutionPolicy Bypass -File .\setup.ps1 -ResolveOnly  # just show where the skin would go
       powershell -ExecutionPolicy Bypass -File .\setup.ps1 -UpdateSkinPath  # point Rainmeter at that folder (Rainmeter closed)
+      powershell -ExecutionPolicy Bypass -File .\setup.ps1 -ResolveOnly -Diagnose  # char-code dump of every path
   Safe to re-run. Ranking is free (config.json "ranker"); no API keys needed.
 #>
 param(
     [switch]$Uninstall, [switch]$SkipFetch, [string]$Name, [switch]$ResolveOnly,
     # Testing only: simulate other machines without touching real Windows folder settings.
     [string]$MockMyDocuments, [string]$MockRainmeterExe, [switch]$StopAfterCopy,
-    [switch]$UpdateSkinPath   # set Rainmeter.ini SkinPath to the AIBrief folder without asking (Rainmeter must be closed)
+    [switch]$UpdateSkinPath,  # set Rainmeter.ini SkinPath to the AIBrief folder without asking (Rainmeter must be closed)
+    [switch]$Diagnose         # print char-code dumps of every path and environment details
 )
 
 $ErrorActionPreference = 'Stop'
+$SetupVersion = '2026-12-04c'
 $ProjectDir = $PSScriptRoot
+if (-not $ProjectDir) { throw 'Run setup.ps1 as a file (powershell -ExecutionPolicy Bypass -File .\setup.ps1), not by pasting it.' }
+Write-Host ("AI Brief setup {0} | PowerShell {1} {2} | {3}" -f $SetupVersion, $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $PSCommandPath) -ForegroundColor DarkGray
 $VenvPy     = Join-Path $ProjectDir '.venv\Scripts\python.exe'
 $VenvPyw    = Join-Path $ProjectDir '.venv\Scripts\pythonw.exe'
 $RmExe      = Join-Path $env:ProgramFiles 'Rainmeter\Rainmeter.exe'
@@ -28,23 +33,104 @@ $TaskNames  = @('AIBrief - Daily 7AM', 'AIBrief - At Logon')
 
 function Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 
+# ------------------------------------------------------------------ path hygiene + diagnostics
+# Paths come from Rainmeter.ini, the environment and Windows APIs. Strip what can sneak in at the ends: CR/LF/NUL and
+# other control chars, spaces, tabs, non-breaking/zero-width spaces, a BOM, and quotes ("C:\...\Skins\" in the ini).
+$script:TrimChars = [char[]]@(' ', "`t", [char]0x00A0, [char]0x200B, [char]0xFEFF, [char]0x3000, '"', "'", [char]0x201C, [char]0x201D)
+function ConvertTo-CleanPath([string]$p) {
+    if ($null -eq $p) { return $null }
+    $p = $p -replace '[\x00-\x1F\x7F]', ''
+    $p = $p.Trim($script:TrimChars).TrimEnd('\', '/').Trim($script:TrimChars).TrimEnd('\', '/')
+    if ($p -match '^[A-Za-z]:$') { $p += '\' }
+    if (-not $p) { return $null }
+    return $p
+}
+
+# Characters that look normal but aren't (they make a path "different" from the one you typed).
+function Get-OddChars([string]$p) {
+    $odd = @()
+    foreach ($ch in $p.ToCharArray()) {
+        $c = [int]$ch
+        if ($c -lt 32 -or $c -eq 127 -or $c -gt 126 -or $ch -eq '"' -or $ch -eq "'") { $odd += ('U+{0:X4}' -f $c) }
+    }
+    return ($odd | Select-Object -Unique) -join ' '
+}
+
+# The deepest part of $p that exists (shows exactly where a "missing" path stops existing).
+function Get-DeepestExisting([string]$p) {
+    $cur = $p
+    while ($cur) {
+        if (Test-Path -LiteralPath $cur -PathType Container) { return $cur }
+        $parent = [IO.Path]::GetDirectoryName($cur)
+        if (-not $parent -or $parent -eq $cur) { break }
+        $cur = $parent
+    }
+    return $null
+}
+
+function Show-PathDiag([string]$Label, $p) {
+    Write-Host "      [diag] $Label"
+    if ($null -eq $p) { Write-Host '             value is $null'; return }
+    if ($p -is [array]) { Write-Host "             value is an ARRAY of $($p.Count) items (bug)"; $p = $p -join '|' }
+    $p = [string]$p
+    Write-Host ("             text   : <{0}>  Length={1}" -f $p, $p.Length)
+    Write-Host ("             chars  : {0}" -f (([int[]][char[]]$p) -join ' '))
+    $odd = Get-OddChars $p
+    Write-Host ("             odd    : {0}" -f $(if ($odd) { $odd } else { 'none (plain ASCII)' }))
+    Write-Host ("             Test-Path -LiteralPath -PathType Container : {0}" -f (Test-Path -LiteralPath $p -PathType Container))
+    Write-Host ("             [IO.Directory]::Exists                     : {0}" -f [IO.Directory]::Exists($p))
+    Write-Host ("             deepest existing part                      : {0}" -f (Get-DeepestExisting $p))
+}
+
+function Show-EnvironmentDiag {
+    Write-Host '    [diag] environment'
+    Write-Host ("      PowerShell : {0} {1}, host {2}, exe {3}" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $Host.Name, ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName))
+    Write-Host ("      Script     : {0}" -f $PSCommandPath)
+    $bytes = [IO.File]::ReadAllBytes($PSCommandPath)
+    $bom = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 'UTF-8 BOM' } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { 'UTF-16 LE BOM' } else { 'no BOM' }
+    $text = [IO.File]::ReadAllText($PSCommandPath)
+    $crlf = ([regex]::Matches($text, "`r`n")).Count; $lf = ([regex]::Matches($text, "(?<!`r)`n")).Count; $cr = ([regex]::Matches($text, "`r(?!`n)")).Count
+    $nonAscii = ($bytes | Select-Object -Skip 3 | Where-Object { $_ -gt 127 }).Count
+    Write-Host ("      Encoding   : {0}; line endings CRLF={1} LF-only={2} CR-only={3}; non-ASCII bytes={4}" -f $bom, $crlf, $lf, $cr, $nonAscii)
+    Write-Host ("      Console    : OutputEncoding={0}, ANSI codepage={1}" -f [Console]::OutputEncoding.WebName, [Text.Encoding]::Default.WebName)
+    Write-Host ("      USERPROFILE: <{0}>" -f $env:USERPROFILE)
+    Write-Host ("      MyDocuments: <{0}>{1}" -f (Get-MyDocumentsDir), $(if ($MockMyDocuments) { ' (mocked)' } else { '' }))
+    Write-Host ("      Rainmeter.ini: {0} (exists: {1})" -f $RmIni, (Test-Path -LiteralPath $RmIni))
+    if (Test-Path -LiteralPath $RmIni) {
+        $raw = Read-IniSkinPathLine
+        if ($null -ne $raw) { Show-PathDiag 'raw SkinPath line from Rainmeter.ini' $raw } else { Write-Host '      (no SkinPath line in Rainmeter.ini)' }
+    }
+}
+
 # ------------------------------------------------------------------ Rainmeter skins folder
 # Rainmeter's Skins folder is NOT always %USERPROFILE%\Documents (OneDrive / folder redirection moves it).
 # Use the first of these that exists: (a) SkinPath in Rainmeter.ini, (b) %USERPROFILE%\Documents\Rainmeter\Skins,
 # (c) the real "My Documents" folder\Rainmeter\Skins. If none exist, see Resolve-SkinsDir for the fallback.
 # NOTE: every function here must return exactly one value. Native commands (winget, Rainmeter.exe) are piped
 # to Out-Host so their console output can't leak into a returned path (that was the "every path missing" bug).
-function Get-IniSkinPath {
+# Rainmeter.ini is normally UTF-16 LE with a BOM, but read it by its bytes so a BOM-less UTF-16 or UTF-8 file works too.
+function Read-IniSkinPathLine {
     if (-not (Test-Path -LiteralPath $RmIni)) { return $null }
-    $line = Get-Content -LiteralPath $RmIni | Where-Object { $_ -match '^\s*SkinPath\s*=' } | Select-Object -First 1
-    if (-not $line) { return $null }
-    $p = [Environment]::ExpandEnvironmentVariables(($line -split '=', 2)[1].Trim()).TrimEnd('\')
-    if ($p) { return $p } else { return $null }
+    $bytes = [IO.File]::ReadAllBytes($RmIni)
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $text = [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) }
+    elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $text = [Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3) }
+    elseif ($bytes.Length -ge 2 -and $bytes[1] -eq 0) { $text = [Text.Encoding]::Unicode.GetString($bytes) }
+    else { $text = [Text.Encoding]::UTF8.GetString($bytes) }
+    foreach ($line in ($text -split "`r`n|`n|`r")) {
+        if ($line -match '^\s*SkinPath\s*=') { return (($line -split '=', 2)[1]) }
+    }
+    return $null
+}
+
+function Get-IniSkinPath {
+    $raw = Read-IniSkinPathLine
+    if ($null -eq $raw) { return $null }
+    return (ConvertTo-CleanPath ([Environment]::ExpandEnvironmentVariables((ConvertTo-CleanPath $raw))))
 }
 
 function Get-MyDocumentsDir {
-    if ($MockMyDocuments) { return $MockMyDocuments }
-    return [Environment]::GetFolderPath('MyDocuments')
+    if ($MockMyDocuments) { return (ConvertTo-CleanPath $MockMyDocuments) }
+    return (ConvertTo-CleanPath ([Environment]::GetFolderPath('MyDocuments')))
 }
 
 # Where Rainmeter itself will look for skins: its ini SkinPath, or its default (My Documents\Rainmeter\Skins).
@@ -60,7 +146,7 @@ function Get-SkinsCandidates {
     $list = @()
     $ini = Get-IniSkinPath
     if ($ini) { $list += [pscustomobject]@{ Label = 'a. SkinPath in Rainmeter.ini'; Path = $ini } }
-    $list += [pscustomobject]@{ Label = 'b. %USERPROFILE%\Documents'; Path = (Join-Path $env:USERPROFILE 'Documents\Rainmeter\Skins') }
+    $list += [pscustomobject]@{ Label = 'b. %USERPROFILE%\Documents'; Path = (Join-Path (ConvertTo-CleanPath $env:USERPROFILE) 'Documents\Rainmeter\Skins') }
     $myDocs = Get-MyDocumentsDir
     if ($myDocs) { $list += [pscustomobject]@{ Label = 'c. MyDocuments (follows OneDrive)'; Path = (Join-Path $myDocs 'Rainmeter\Skins') } }
     return $list
@@ -70,6 +156,8 @@ function Find-SkinsDir {
     foreach ($c in Get-SkinsCandidates) {
         $exists = Test-Path -LiteralPath $c.Path -PathType Container
         Write-Host ("    {0,-36} {1}  [{2}]" -f $c.Label, $c.Path, $(if ($exists) { 'exists' } else { 'missing' }))
+        if (-not $exists) { Write-Host ("        (exists up to: {0})" -f $(if ($d = Get-DeepestExisting $c.Path) { $d } else { 'nothing - not even the drive' })) -ForegroundColor DarkGray }
+        if ($Diagnose -or (Get-OddChars $c.Path)) { Show-PathDiag $c.Label $c.Path }
         if ($exists) { return $c.Path }
     }
     return $null
@@ -123,15 +211,17 @@ function Resolve-SkinsDir([switch]$NoInstall) {
     }
 
     # Still nothing exists ("missing" is not fatal): pick a folder we can safely create.
-    # 1) Rainmeter.ini's SkinPath, but only if its OneDrive root (if any) actually exists on this machine.
+    # 1) Where Rainmeter looks: its ini SkinPath, or (no SkinPath) its default My Documents\Rainmeter\Skins,
+    #    but only if that path's OneDrive root (if any) actually exists on this machine.
     # 2) Otherwise %USERPROFILE%\Documents\Rainmeter\Skins. Never create folders under a missing OneDrive root.
-    $ini = Get-IniSkinPath
-    if ($ini -and (Test-CanCreateUnder $ini)) {
-        Write-Host "    None exist; will create Rainmeter's SkinPath: $ini" -ForegroundColor Yellow
-        return [string]$ini
+    $rmPath = Get-RainmeterEffectiveSkinPath
+    $what = if (Get-IniSkinPath) { "Rainmeter's SkinPath" } else { "Rainmeter's default Skins folder" }
+    if ($rmPath -and (Test-CanCreateUnder $rmPath)) {
+        Write-Host "    None exist; will create ${what}: $rmPath" -ForegroundColor Yellow
+        return [string]$rmPath
     }
-    if ($ini) { Write-Host "    Rainmeter.ini SkinPath is under a OneDrive folder that doesn't exist here ($(Get-OneDriveRoot $ini)); not using it." -ForegroundColor Yellow }
-    $fallback = Join-Path $env:USERPROFILE 'Documents\Rainmeter\Skins'
+    if ($rmPath) { Write-Host "    $what is under a OneDrive folder that doesn't exist here ($(Get-OneDriveRoot $rmPath)); not using it." -ForegroundColor Yellow }
+    $fallback = Join-Path (ConvertTo-CleanPath $env:USERPROFILE) 'Documents\Rainmeter\Skins'
     if (-not (Test-CanCreateUnder $fallback)) { throw "Can't find or create a Rainmeter Skins folder (tried $fallback)." }
     Write-Host "    None exist; will create: $fallback" -ForegroundColor Yellow
     return [string]$fallback
@@ -179,6 +269,8 @@ function Sync-RainmeterSkinPath([string]$Chosen) {
         Write-Host "    Left SkinPath unchanged. Re-run with -UpdateSkinPath (while Rainmeter is closed) to change it." -ForegroundColor Yellow
     }
 }
+
+if ($Diagnose) { Show-EnvironmentDiag }
 
 if ($ResolveOnly) {
     $d = @(Resolve-SkinsDir -NoInstall)
@@ -233,10 +325,11 @@ $resolved = @(Resolve-SkinsDir)
 if ($resolved.Count -ne 1 -or -not $resolved[0] -or "$($resolved[0])" -match "[`r`n]") {
     throw "Internal error: could not resolve a single Skins folder (got: $($resolved -join ' | '))"
 }
-$SkinsDir = [string]$resolved[0]
+$SkinsDir = ConvertTo-CleanPath ([string]$resolved[0])
 Install-Rainmeter
-$Dest     = Join-Path $SkinsDir 'AIBrief'
-$Res      = Join-Path $Dest '@Resources'
+$Dest     = [IO.Path]::Combine($SkinsDir, 'AIBrief')
+$Res      = [IO.Path]::Combine($Dest, '@Resources')
+if ($Diagnose) { Show-PathDiag 'Skins folder' $SkinsDir; Show-PathDiag 'Destination' $Dest }
 Write-Host "    Skins folder: $SkinsDir" -ForegroundColor Green
 Write-Host "    Installing AIBrief to: $Dest" -ForegroundColor Green
 
@@ -245,42 +338,51 @@ Write-Host "    Installing AIBrief to: $Dest" -ForegroundColor Green
 if ($LASTEXITCODE -ne 0) { throw 'Could not save skins_dir to config.json' }
 
 Step "Copying skin to $Dest"
+# Create with .NET directly (no provider/wildcard handling) and keep the real error instead of swallowing it.
 foreach ($d in @($SkinsDir, $Dest, $Res)) {
-    try { New-Item -ItemType Directory -Force -Path $d -ErrorAction Stop | Out-Null } catch { }
-    if (-not (Test-Path -LiteralPath $d -PathType Container)) {
-        throw "Could not create folder: $d`n  Check that the drive/OneDrive folder exists and you have write access, then re-run setup.ps1."
+    $err = $null
+    try { [IO.Directory]::CreateDirectory($d) | Out-Null } catch { $err = $_.Exception.Message }
+    if (-not ([IO.Directory]::Exists($d) -and (Test-Path -LiteralPath $d -PathType Container))) {
+        Show-PathDiag 'folder that could not be created' $d
+        throw "Could not create folder: $d`n  Error: $err`n  Check that the drive/OneDrive folder exists and you have write access, then re-run setup.ps1."
     }
 }
-Copy-Item -LiteralPath (Join-Path $ProjectDir 'skin\AIBrief\AIBrief.ini') -Destination (Join-Path $Dest 'AIBrief.ini') -Force
+$srcIni = [IO.Path]::Combine($ProjectDir, 'skin\AIBrief\AIBrief.ini')
+$dstIni = [IO.Path]::Combine($Dest, 'AIBrief.ini')
+try { [IO.File]::Copy($srcIni, $dstIni, $true) }
+catch {
+    Show-PathDiag 'copy source' $srcIni; Show-PathDiag 'copy destination folder' $Dest
+    throw "Copying AIBrief.ini failed: $($_.Exception.Message)"
+}
 
 # paths.inc: always regenerated, tells the skin where python and the script live
 @"
 [Variables]
 ProjectDir=$ProjectDir
 PythonExe=$VenvPy
-"@ | Out-File (Join-Path $Res 'paths.inc') -Encoding Unicode
+"@ | Out-File -LiteralPath (Join-Path $Res 'paths.inc') -Encoding Unicode
 
 # settings.inc: user-editable, only created once. Rainmeter already applies Windows display
 # scaling, so 1 gives the intended ~420px (logical) card at any scaling level.
 $settings = Join-Path $Res 'settings.inc'
-if (-not (Test-Path $settings)) {
+if (-not (Test-Path -LiteralPath $settings)) {
 @"
 [Variables]
 ; Widget size multiplier: 1 = normal, 1.25 = bigger, 0.85 = smaller. Right-click skin > Refresh after editing.
 Scale=1
-"@ | Out-File $settings -Encoding Unicode
+"@ | Out-File -LiteralPath $settings -Encoding Unicode
 }
 
 # placeholders so the skin never loads empty
 foreach ($f in @(@('news.inc', "today's"), @('weekly.inc', "this week's"))) {
     $p = Join-Path $Res $f[0]
-    if (-not (Test-Path $p)) {
+    if (-not (Test-Path -LiteralPath $p)) {
 @"
 [Variables]
 Title1=Fetching $($f[1]) AI news...
 Why1=This updates automatically in a minute.
 Empty1=0
-"@ | Out-File $p -Encoding Unicode
+"@ | Out-File -LiteralPath $p -Encoding Unicode
     }
 }
 

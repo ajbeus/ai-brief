@@ -45,7 +45,8 @@ can move it. Setup tries these in order and uses the first one that exists:
 
 If none of them exist, setup installs Rainmeter (if needed) and launches it once, then checks again. If there's still
 nothing, it creates one, and it never creates folders under a OneDrive folder that doesn't exist on this PC:
-- Rainmeter.ini's `SkinPath`, if that path's OneDrive root actually exists
+- where Rainmeter looks (Rainmeter.ini's `SkinPath`, or Rainmeter's default `<Documents>\Rainmeter\Skins` if there's no
+  `SkinPath`), if that path's OneDrive root actually exists
 - otherwise `%USERPROFILE%\Documents\Rainmeter\Skins`
 
 Setup prints every place it checked and the folder it chose. It creates `AIBrief\` and `AIBrief\@Resources\` and checks
@@ -55,6 +56,11 @@ they exist before copying anything. It saves the folder as `skins_dir` in `confi
 If the chosen folder isn't the one Rainmeter looks in, setup says so. When Rainmeter is closed, it offers to update
 Rainmeter's `SkinPath` (`-UpdateSkinPath` says yes without asking). When Rainmeter is running, it prints the manual steps
 instead. To see which folder it would pick without installing anything, run `setup.ps1 -ResolveOnly`.
+
+If a path shows as `[missing]` when you think it exists, run `setup.ps1 -ResolveOnly -Diagnose`. For each path it prints
+the length, every character code, any unusual characters (quotes, non-breaking spaces, control characters), and how much
+of the path really exists. It also shows the PowerShell version and the script's encoding. The first line of every run
+shows the setup version, so you can tell whether you're running the latest copy.
 
 If you leave out `-Name`, setup asks for your name. Press Enter to skip it, and the greeting will just say "Good morning".
 To change the name later, run `setup.ps1 -Name NewName`, or edit `user_name` in `config.json`.
