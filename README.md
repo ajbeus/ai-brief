@@ -43,10 +43,18 @@ can move it. Setup tries these in order and uses the first one that exists:
 2. `%USERPROFILE%\Documents\Rainmeter\Skins`
 3. your real Documents folder (wherever Windows has redirected it) plus `\Rainmeter\Skins`
 
-If none of them exist, setup installs Rainmeter (if needed) and launches it once, so that Rainmeter creates its folder.
-Then it checks again. It prints the folder it chose and saves it as `skins_dir` in `config.json`, so `fetch_news.py` writes
-to the same place. Setup ends with a check that `AIBrief.ini` and `news.inc` are both there. To see which folder it would
-pick without installing anything, run `setup.ps1 -ResolveOnly`.
+If none of them exist, setup installs Rainmeter (if needed) and launches it once, then checks again. If there's still
+nothing, it creates one, and it never creates folders under a OneDrive folder that doesn't exist on this PC:
+- Rainmeter.ini's `SkinPath`, if that path's OneDrive root actually exists
+- otherwise `%USERPROFILE%\Documents\Rainmeter\Skins`
+
+Setup prints every place it checked and the folder it chose. It creates `AIBrief\` and `AIBrief\@Resources\` and checks
+they exist before copying anything. It saves the folder as `skins_dir` in `config.json`, so `fetch_news.py` writes
+`news.inc` to the same place, and it prints `Test-Path` results for `AIBrief.ini` and `news.inc`.
+
+If the chosen folder isn't the one Rainmeter looks in, setup says so. When Rainmeter is closed, it offers to update
+Rainmeter's `SkinPath` (`-UpdateSkinPath` says yes without asking). When Rainmeter is running, it prints the manual steps
+instead. To see which folder it would pick without installing anything, run `setup.ps1 -ResolveOnly`.
 
 If you leave out `-Name`, setup asks for your name. Press Enter to skip it, and the greeting will just say "Good morning".
 To change the name later, run `setup.ps1 -Name NewName`, or edit `user_name` in `config.json`.
