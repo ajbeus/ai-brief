@@ -20,12 +20,8 @@ ContextTitle2=Open log
 ContextAction2=["#ProjectDir#\fetch_news.log"]
 ContextTitle3=Open project folder
 ContextAction3=["#ProjectDir#"]
-ContextTitle4=Bigger
-ContextAction4=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#+0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
-ContextTitle5=Smaller
-ContextAction5=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#-0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
-ContextTitle6=Reset size
-ContextAction6=[!WriteKeyValue Variables Scale 1 "#@#settings.inc"][!Refresh]
+ContextTitle4=Reset size
+ContextAction4=[!WriteKeyValue Variables Scale 1 "#@#settings.inc"][!Refresh]
 
 [Metadata]
 Name=AI Brief
@@ -126,7 +122,7 @@ Meter=String
 X=(30*#Scale#)
 Y=(11*#Scale#)
 ClipString=1
-W=((#Width#-176)*#Scale#)
+W=((#Width#-130)*#Scale#)
 FontFace=#FontFaceDisplay#
 FontWeight=700
 FontSize=(15*#Scale#)
@@ -215,26 +211,6 @@ ToolTipText=Fetch news now (updated #Updated#)
 MouseOverAction=[!SetOption MeterRefresh FontColor #ColorAccent#][!UpdateMeter MeterRefresh][!Redraw]
 MouseLeaveAction=[!SetOption MeterRefresh FontColor #ColorMuted#][!UpdateMeter MeterRefresh][!Redraw]
 LeftMouseUpAction=[!SetOption MeterRefresh Text "[\xE895]"][!SetOption MeterRefresh FontColor #ColorAccent#][!UpdateMeter MeterRefresh][!Redraw][!CommandMeasure MeasureRunFetch "Run"]
-
-[MeterZoomIn]
-Meter=String
-MeterStyle=StyleIcon
-X=((#Width#-102)*#Scale#)
-Text=[èA3]
-ToolTipText=Bigger (size #Scale#x)
-MouseOverAction=[!SetOption MeterZoomIn FontColor #ColorAccent#][!UpdateMeter MeterZoomIn][!Redraw]
-MouseLeaveAction=[!SetOption MeterZoomIn FontColor #ColorMuted#][!UpdateMeter MeterZoomIn][!Redraw]
-LeftMouseUpAction=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#+0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
-
-[MeterZoomOut]
-Meter=String
-MeterStyle=StyleIcon
-X=((#Width#-128)*#Scale#)
-Text=[ç1F]
-ToolTipText=Smaller (size #Scale#x). Right-click > Reset size for 1x.
-MouseOverAction=[!SetOption MeterZoomOut FontColor #ColorAccent#][!UpdateMeter MeterZoomOut][!Redraw]
-MouseLeaveAction=[!SetOption MeterZoomOut FontColor #ColorMuted#][!UpdateMeter MeterZoomOut][!Redraw]
-LeftMouseUpAction=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#-0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
 
 ; ---------------------------------------------------------------- Today / Week toggle
 [StyleTab]
@@ -349,6 +325,32 @@ FontSize=(7.5*#Scale#)
 FontColor=#ColorFaint#
 AntiAlias=1
 Text=Updated #Updated#  ·  #RankedBy#
+
+; ---------------------------------------------------------------- resize from the corner
+; Rainmeter has no live window resize, so: press on the grip, drag, release. While the button is held, a
+; transparent screen-sized layer catches the release point and the new Scale = release X / card width.
+[MeterResizeGrip]
+Meter=Shape
+X=((#Width#-24)*#Scale#)
+Y=([MeterFooter:Y]+[MeterFooter:H]-8*#Scale#)
+DynamicVariables=1
+Hidden=#Collapsed#
+Shape=Rectangle 0,0,(20*#Scale#),(20*#Scale#) | Fill Color 0,0,0,1 | StrokeWidth 0
+Shape2=Line (17*#Scale#),(7*#Scale#),(7*#Scale#),(17*#Scale#) | StrokeWidth (1.2*#Scale#) | Stroke Color #ColorFaint# | StrokeStartCap Round | StrokeEndCap Round
+Shape3=Line (17*#Scale#),(12*#Scale#),(12*#Scale#),(17*#Scale#) | StrokeWidth (1.2*#Scale#) | Stroke Color #ColorFaint# | StrokeStartCap Round | StrokeEndCap Round
+ToolTipText=Drag to resize
+MouseActionCursorName=resize.cur
+LeftMouseDownAction=[!ShowMeter MeterResizeCatcher][!UpdateMeter MeterResizeCatcher][!Redraw]
+
+[MeterResizeCatcher]
+Meter=Shape
+X=0
+Y=0
+Hidden=1
+Shape=Rectangle 0,0,#SCREENAREAWIDTH#,#SCREENAREAHEIGHT# | Fill Color 0,0,0,1 | StrokeWidth 0
+MouseActionCursorName=resize.cur
+LeftMouseUpAction=[!WriteKeyValue Variables Scale "(Round(Clamp(($MouseX$+4)/#Width#,0.6,3),2))" "#@#settings.inc"][!Refresh]
+RightMouseUpAction=[!HideMeter MeterResizeCatcher][!Redraw]
 """
 
 out = head

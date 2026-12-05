@@ -75,12 +75,12 @@ To change the name later, run `setup.ps1 -Name NewName`, or edit `user_name` in 
 |---|---|
 | Click a story | Opens it in your default browser |
 | ⟳ | Fetches news now |
-| 🔍− / 🔍+ | Makes the widget smaller or bigger (steps of 0.15, from 0.6x to 3x). This is remembered. Right-click > Reset size goes back to 1x. |
+| Bottom-right corner | Drag the small grip to resize: press, drag, release. The widget takes the new size when you let go (0.6x to 3x), and it remembers it. Right-click > Reset size goes back to 1x. |
 | – / ⌄ | Minimizes the widget to its header, or expands it again. This is remembered. |
 | ✕ | Closes the widget. To reopen it: Rainmeter tray icon > Skins > AIBrief > AIBrief.ini, or re-run `setup.ps1 -SkipFetch` |
 | TODAY / WEEK | Switches between today's brief and the last 7 days |
 | Drag | Moves the widget. Its position is saved. |
-| Right-click | "Refresh news now", "Open log", "Open project folder", "Bigger", "Smaller", "Reset size" |
+| Right-click | "Refresh news now", "Open log", "Open project folder", "Reset size" |
 
 The widget re-reads its data every 15 minutes, and fetch_news.py refreshes it right after every run.
 The greeting is worked out live from your clock: morning from 5 AM, afternoon from noon, evening from 5 PM.
@@ -148,7 +148,7 @@ Colors (a navy and cyan "HUD" theme), fonts and sizes are at the top of `skin/ge
 powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipFetch
 ```
 
-To change the size, use the zoom buttons in the widget's header, or set `Scale=` (1 = normal) in `<Rainmeter Skins>\AIBrief\@Resources\settings.inc`.
+To change the size, drag the widget's bottom-right corner, or set `Scale=` (1 = normal) in `<Rainmeter Skins>\AIBrief\@Resources\settings.inc`.
 Rainmeter already applies Windows display scaling.
 
 ## Files

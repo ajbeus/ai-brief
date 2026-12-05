@@ -17,7 +17,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$SetupVersion = '2026-12-04d'
+$SetupVersion = '2026-12-04e'
 $ProjectDir = $PSScriptRoot
 if (-not $ProjectDir) { throw 'Run setup.ps1 as a file (powershell -ExecutionPolicy Bypass -File .\setup.ps1), not by pasting it.' }
 Write-Host ("AI Brief setup {0} | PowerShell {1} {2} | {3}" -f $SetupVersion, $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $PSCommandPath) -ForegroundColor DarkGray
@@ -399,6 +399,13 @@ if ($installErr -and ($SkinsDir.TrimEnd('\') -ine $LocalSkins)) {
     Write-Host ''
 } elseif ($installErr) {
     throw "$installErr`n  Check that the drive exists and you have write access, then re-run setup.ps1."
+}
+
+# Diagonal-resize cursor for the widget's corner grip (Rainmeter looks in @Resources\Cursors).
+$cur = Join-Path $env:WINDIR 'Cursors\aero_nwse.cur'
+if (Test-Path -LiteralPath $cur) {
+    $curDir = [IO.Path]::Combine($Res, 'Cursors'); [IO.Directory]::CreateDirectory($curDir) | Out-Null
+    try { [IO.File]::Copy($cur, [IO.Path]::Combine($curDir, 'resize.cur'), $true) } catch { }
 }
 
 # paths.inc: always regenerated, tells the skin where python and the script live
