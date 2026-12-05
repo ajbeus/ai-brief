@@ -20,12 +20,18 @@ ContextTitle2=Open log
 ContextAction2=["#ProjectDir#\fetch_news.log"]
 ContextTitle3=Open project folder
 ContextAction3=["#ProjectDir#"]
+ContextTitle4=Bigger
+ContextAction4=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#+0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
+ContextTitle5=Smaller
+ContextAction5=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#-0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
+ContextTitle6=Reset size
+ContextAction6=[!WriteKeyValue Variables Scale 1 "#@#settings.inc"][!Refresh]
 
 [Metadata]
 Name=AI Brief
 Author=AI Brief contributors
 Information=Top AI stories of the day or week (free heuristic ranking). Click a row to open it.
-Version=1.2
+Version=1.3
 
 [Variables]
 Scale=1
@@ -120,7 +126,7 @@ Meter=String
 X=(30*#Scale#)
 Y=(11*#Scale#)
 ClipString=1
-W=((#Width#-130)*#Scale#)
+W=((#Width#-176)*#Scale#)
 FontFace=#FontFaceDisplay#
 FontWeight=700
 FontSize=(15*#Scale#)
@@ -209,6 +215,26 @@ ToolTipText=Fetch news now (updated #Updated#)
 MouseOverAction=[!SetOption MeterRefresh FontColor #ColorAccent#][!UpdateMeter MeterRefresh][!Redraw]
 MouseLeaveAction=[!SetOption MeterRefresh FontColor #ColorMuted#][!UpdateMeter MeterRefresh][!Redraw]
 LeftMouseUpAction=[!SetOption MeterRefresh Text "[\xE895]"][!SetOption MeterRefresh FontColor #ColorAccent#][!UpdateMeter MeterRefresh][!Redraw][!CommandMeasure MeasureRunFetch "Run"]
+
+[MeterZoomIn]
+Meter=String
+MeterStyle=StyleIcon
+X=((#Width#-102)*#Scale#)
+Text=[èA3]
+ToolTipText=Bigger (size #Scale#x)
+MouseOverAction=[!SetOption MeterZoomIn FontColor #ColorAccent#][!UpdateMeter MeterZoomIn][!Redraw]
+MouseLeaveAction=[!SetOption MeterZoomIn FontColor #ColorMuted#][!UpdateMeter MeterZoomIn][!Redraw]
+LeftMouseUpAction=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#+0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
+
+[MeterZoomOut]
+Meter=String
+MeterStyle=StyleIcon
+X=((#Width#-128)*#Scale#)
+Text=[ç1F]
+ToolTipText=Smaller (size #Scale#x). Right-click > Reset size for 1x.
+MouseOverAction=[!SetOption MeterZoomOut FontColor #ColorAccent#][!UpdateMeter MeterZoomOut][!Redraw]
+MouseLeaveAction=[!SetOption MeterZoomOut FontColor #ColorMuted#][!UpdateMeter MeterZoomOut][!Redraw]
+LeftMouseUpAction=[!WriteKeyValue Variables Scale "(Round(Clamp(#Scale#-0.15,0.6,3),2))" "#@#settings.inc"][!Refresh]
 
 ; ---------------------------------------------------------------- Today / Week toggle
 [StyleTab]

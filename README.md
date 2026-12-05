@@ -57,6 +57,10 @@ If the chosen folder isn't the one Rainmeter looks in, setup says so. When Rainm
 Rainmeter's `SkinPath` (`-UpdateSkinPath` says yes without asking). When Rainmeter is running, it prints the manual steps
 instead. To see which folder it would pick without installing anything, run `setup.ps1 -ResolveOnly`.
 
+If setup fails creating the skins folder, your OneDrive may be paused or signed out; setup will switch Rainmeter to a
+local folder automatically. It installs to `%USERPROFILE%\Rainmeter\Skins` (not synced by OneDrive), closes Rainmeter,
+points its `SkinPath` there, and starts it again. It prints what happened and why.
+
 If a path shows as `[missing]` when you think it exists, run `setup.ps1 -ResolveOnly -Diagnose`. For each path it prints
 the length, every character code, any unusual characters (quotes, non-breaking spaces, control characters), and how much
 of the path really exists. It also shows the PowerShell version and the script's encoding. The first line of every run
@@ -71,11 +75,12 @@ To change the name later, run `setup.ps1 -Name NewName`, or edit `user_name` in 
 |---|---|
 | Click a story | Opens it in your default browser |
 | ⟳ | Fetches news now |
+| 🔍− / 🔍+ | Makes the widget smaller or bigger (steps of 0.15, from 0.6x to 3x). This is remembered. Right-click > Reset size goes back to 1x. |
 | – / ⌄ | Minimizes the widget to its header, or expands it again. This is remembered. |
 | ✕ | Closes the widget. To reopen it: Rainmeter tray icon > Skins > AIBrief > AIBrief.ini, or re-run `setup.ps1 -SkipFetch` |
 | TODAY / WEEK | Switches between today's brief and the last 7 days |
 | Drag | Moves the widget. Its position is saved. |
-| Right-click | "Refresh news now", "Open log", "Open project folder" |
+| Right-click | "Refresh news now", "Open log", "Open project folder", "Bigger", "Smaller", "Reset size" |
 
 The widget re-reads its data every 15 minutes, and fetch_news.py refreshes it right after every run.
 The greeting is worked out live from your clock: morning from 5 AM, afternoon from noon, evening from 5 PM.
@@ -143,7 +148,7 @@ Colors (a navy and cyan "HUD" theme), fonts and sizes are at the top of `skin/ge
 powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipFetch
 ```
 
-To change the size without touching the skin, set `Scale=` (1 = normal) in `<Rainmeter Skins>\AIBrief\@Resources\settings.inc`.
+To change the size, use the zoom buttons in the widget's header, or set `Scale=` (1 = normal) in `<Rainmeter Skins>\AIBrief\@Resources\settings.inc`.
 Rainmeter already applies Windows display scaling.
 
 ## Files

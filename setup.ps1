@@ -17,7 +17,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$SetupVersion = '2026-12-04c'
+$SetupVersion = '2026-12-04d'
 $ProjectDir = $PSScriptRoot
 if (-not $ProjectDir) { throw 'Run setup.ps1 as a file (powershell -ExecutionPolicy Bypass -File .\setup.ps1), not by pasting it.' }
 Write-Host ("AI Brief setup {0} | PowerShell {1} {2} | {3}" -f $SetupVersion, $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $PSCommandPath) -ForegroundColor DarkGray
@@ -109,13 +109,19 @@ function Show-EnvironmentDiag {
 # NOTE: every function here must return exactly one value. Native commands (winget, Rainmeter.exe) are piped
 # to Out-Host so their console output can't leak into a returned path (that was the "every path missing" bug).
 # Rainmeter.ini is normally UTF-16 LE with a BOM, but read it by its bytes so a BOM-less UTF-16 or UTF-8 file works too.
-function Read-IniSkinPathLine {
+function Read-IniText {
     if (-not (Test-Path -LiteralPath $RmIni)) { return $null }
     $bytes = [IO.File]::ReadAllBytes($RmIni)
     if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $text = [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) }
     elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $text = [Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3) }
     elseif ($bytes.Length -ge 2 -and $bytes[1] -eq 0) { $text = [Text.Encoding]::Unicode.GetString($bytes) }
     else { $text = [Text.Encoding]::UTF8.GetString($bytes) }
+    return $text
+}
+
+function Read-IniSkinPathLine {
+    $text = Read-IniText
+    if ($null -eq $text) { return $null }
     foreach ($line in ($text -split "`r`n|`n|`r")) {
         if ($line -match '^\s*SkinPath\s*=') { return (($line -split '=', 2)[1]) }
     }
@@ -231,8 +237,9 @@ function Resolve-SkinsDir([switch]$NoInstall) {
 function Set-IniSkinPath([string]$Dir) {
     $value = $Dir.TrimEnd('\') + '\'
     $lines = @()
-    if (Test-Path -LiteralPath $RmIni) { $lines = @(Get-Content -LiteralPath $RmIni) }
-    else { New-Item -ItemType Directory -Force -Path (Split-Path $RmIni) | Out-Null }
+    $text = Read-IniText
+    if ($null -ne $text) { $lines = @($text -split "`r`n|`n|`r") }
+    else { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($RmIni)) | Out-Null }
     $idx = -1
     for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*SkinPath\s*=') { $idx = $i; break } }
     if ($idx -ge 0) { $lines[$idx] = "SkinPath=$value" }
@@ -243,6 +250,34 @@ function Set-IniSkinPath([string]$Dir) {
         else { $lines = @('[Rainmeter]', "SkinPath=$value") + $lines }
     }
     $lines | Out-File -LiteralPath $RmIni -Encoding Unicode   # Rainmeter.ini is UTF-16
+}
+
+# Create the skin folders and copy AIBrief.ini. Returns $null on success, or the error text.
+function Install-SkinFolder([string]$Skins) {
+    $dest = [IO.Path]::Combine($Skins, 'AIBrief')
+    foreach ($d in @($Skins, $dest, [IO.Path]::Combine($dest, '@Resources'))) {
+        $err = $null
+        try { [IO.Directory]::CreateDirectory($d) | Out-Null } catch { $err = $_.Exception.Message }
+        if (-not ([IO.Directory]::Exists($d) -and (Test-Path -LiteralPath $d -PathType Container))) {
+            Show-PathDiag 'folder that could not be created' $d
+            return "Could not create folder: $d$(if ($err) { "`n      $err" })"
+        }
+    }
+    $src = [IO.Path]::Combine($ProjectDir, 'skin\AIBrief\AIBrief.ini')
+    try { [IO.File]::Copy($src, [IO.Path]::Combine($dest, 'AIBrief.ini'), $true) }
+    catch { return "Could not copy AIBrief.ini into $dest`n      $($_.Exception.Message)" }
+    return $null
+}
+
+# Quit Rainmeter politely (then forcefully) so its ini can be edited. Returns whether it was running.
+function Stop-Rainmeter {
+    if (-not (Test-RainmeterRunning)) { return $false }
+    Write-Host '    Closing Rainmeter so its settings can be edited...'
+    try { & $RmExe '!Quit' 2>&1 | Out-Host } catch { }
+    for ($i = 0; $i -lt 10 -and (Test-RainmeterRunning); $i++) { Start-Sleep 1 }
+    if (Test-RainmeterRunning) { Stop-Process -Name Rainmeter -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
+    if (Test-RainmeterRunning) { throw 'Could not close Rainmeter. Exit it from its tray icon and re-run setup.ps1.' }
+    return $true
 }
 
 function Sync-RainmeterSkinPath([string]$Chosen) {
@@ -338,21 +373,32 @@ Write-Host "    Installing AIBrief to: $Dest" -ForegroundColor Green
 if ($LASTEXITCODE -ne 0) { throw 'Could not save skins_dir to config.json' }
 
 Step "Copying skin to $Dest"
-# Create with .NET directly (no provider/wildcard handling) and keep the real error instead of swallowing it.
-foreach ($d in @($SkinsDir, $Dest, $Res)) {
-    $err = $null
-    try { [IO.Directory]::CreateDirectory($d) | Out-Null } catch { $err = $_.Exception.Message }
-    if (-not ([IO.Directory]::Exists($d) -and (Test-Path -LiteralPath $d -PathType Container))) {
-        Show-PathDiag 'folder that could not be created' $d
-        throw "Could not create folder: $d`n  Error: $err`n  Check that the drive/OneDrive folder exists and you have write access, then re-run setup.ps1."
-    }
-}
-$srcIni = [IO.Path]::Combine($ProjectDir, 'skin\AIBrief\AIBrief.ini')
-$dstIni = [IO.Path]::Combine($Dest, 'AIBrief.ini')
-try { [IO.File]::Copy($srcIni, $dstIni, $true) }
-catch {
-    Show-PathDiag 'copy source' $srcIni; Show-PathDiag 'copy destination folder' $Dest
-    throw "Copying AIBrief.ini failed: $($_.Exception.Message)"
+# Create with .NET directly (no provider/wildcard handling) and keep the real error.
+$installErr = Install-SkinFolder $SkinsDir
+$LocalSkins = Join-Path (ConvertTo-CleanPath $env:USERPROFILE) 'Rainmeter\Skins'
+if ($installErr -and ($SkinsDir.TrimEnd('\') -ine $LocalSkins)) {
+    # Typical cause: OneDrive is paused, signed out, or the folder is read-only / access denied.
+    # Switch Rainmeter to a local folder that OneDrive doesn't sync.
+    Write-Host ''
+    Write-Host "    Could not install into $SkinsDir :" -ForegroundColor Yellow
+    Write-Host "      $installErr" -ForegroundColor Yellow
+    Write-Host '    Your OneDrive may be paused or signed out, or the folder is not writable.' -ForegroundColor Yellow
+    Write-Host "    Switching Rainmeter to a local, non-synced folder instead: $LocalSkins" -ForegroundColor Yellow
+    $localErr = Install-SkinFolder $LocalSkins
+    if ($localErr) { throw "Could not install the skin anywhere.`n  OneDrive folder: $installErr`n  Local folder: $localErr" }
+    $SkinsDir = $LocalSkins
+    $Dest     = [IO.Path]::Combine($SkinsDir, 'AIBrief')
+    $Res      = [IO.Path]::Combine($Dest, '@Resources')
+    & $VenvPy (Join-Path $ProjectDir 'fetch_news.py') --set-skins-dir $SkinsDir
+    if ($LASTEXITCODE -ne 0) { throw 'Could not save skins_dir to config.json' }
+    $wasRunning = Stop-Rainmeter
+    Set-IniSkinPath $SkinsDir
+    Write-Host "    Updated SkinPath in $RmIni to $SkinsDir\" -ForegroundColor Green
+    if ($wasRunning) { Start-Process -FilePath $RmExe | Out-Null; Start-Sleep 3; Write-Host '    Restarted Rainmeter.' }
+    Write-Host "    AIBrief is now installed to: $Dest" -ForegroundColor Green
+    Write-Host ''
+} elseif ($installErr) {
+    throw "$installErr`n  Check that the drive exists and you have write access, then re-run setup.ps1."
 }
 
 # paths.inc: always regenerated, tells the skin where python and the script live
