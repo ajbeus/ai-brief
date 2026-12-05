@@ -256,9 +256,12 @@ def fetch_rss(src: dict, cutoff: float) -> list[dict]:
             title = re.sub(r"\s*\(arXiv:[^)]*\)\s*$", "", title)
         if "techmeme.com" in src["url"]:
             # Techmeme links to its own permalink; the first non-Techmeme link is the original story
-            m = re.search(r'href="(https?://(?!(?:www\.)?techmeme\.com)[^"]+)"', raw_desc)
-            if m:
-                link = html.unescape(m.group(1))
+            # (skipping blocked sites, e.g. an author's x.com profile placed before the article link)
+            for href in re.findall(r'href="(https?://[^"]+)"', raw_desc):
+                href = html.unescape(href)
+                if url_host(href) != "techmeme.com" and not is_blocked(href):
+                    link = href
+                    break
             # description is "[Author / Outlet:] Headline — article lead"; keep only the lead
             d = clean_text(raw_desc)
             raw_desc = d.split(" — ", 1)[1] if " — " in d else ""
@@ -283,8 +286,10 @@ def fetch_hn(src: dict, cutoff: float) -> list[dict]:
         title = clean_text(h.get("title"))
         if not title or not AI_RE.search(title):  # Algolia matches loosely; require an AI word in the title
             continue
+        if not h.get("url"):  # Ask HN / text posts: user-generated, no original article to link to
+            continue
         hn_link = f"https://news.ycombinator.com/item?id={h['objectID']}"
-        it = new_item(title, h.get("url") or hn_link, src, clean_text(h.get("story_text"))[:600],
+        it = new_item(title, h["url"], src, clean_text(h.get("story_text"))[:600],
                       float(h.get("created_at_i", time.time())), h.get("points"), h.get("num_comments"))
         it["hn_url"] = hn_link
         items.append(it)
@@ -324,9 +329,38 @@ def fetch_hf_papers(src: dict, cutoff: float) -> list[dict]:
 FETCHERS = {"rss": fetch_rss, "hn_algolia": fetch_hn, "hf_papers": fetch_hf_papers}
 
 
+BLOCKED_DOMAINS: set[str] = set()   # filled from sources.json "blocked_domains"
+AGGREGATORS: dict[str, str] = {}     # source name -> short label, for sources that link to other sites
+
+
 def load_sources() -> list[dict]:
     cfg = json.loads(SOURCES_FILE.read_text(encoding="utf-8-sig"))
+    BLOCKED_DOMAINS.clear()
+    BLOCKED_DOMAINS.update(d.strip().lower().removeprefix("www.") for d in cfg.get("blocked_domains", []) if d.strip())
+    AGGREGATORS.clear()
+    AGGREGATORS.update({s["name"]: s.get("short_name", s["name"]) for s in cfg["sources"] if s.get("aggregator")})
     return [s for s in cfg["sources"] if s.get("enabled", True)]
+
+
+def url_host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    except Exception:
+        return ""
+
+
+def is_blocked(url: str) -> bool:
+    """True if the link points at a blocked domain or any of its subdomains (old.reddit.com, mobile.x.com...)."""
+    host = url_host(url)
+    return any(host == d or host.endswith("." + d) for d in BLOCKED_DOMAINS)
+
+
+def drop_blocked(items: list[dict], where: str) -> list[dict]:
+    kept = [it for it in items if not is_blocked(it["url"])]
+    for it in items:
+        if is_blocked(it["url"]):
+            log.info("blocked (%s): %s | %s", where, it["source"], it["url"])
+    return kept
 
 
 def collect(sources: list[dict], hours: float) -> tuple[list[dict], dict]:
@@ -346,8 +380,10 @@ def collect(sources: list[dict], hours: float) -> tuple[list[dict], dict]:
                 status[name] = "ERROR " + err[:200]
                 log.warning("source %s failed: %s", name, err)
             else:
-                status[name] = f"ok ({len(items)} items)"
-                log.info("source %s: %d items", name, len(items))
+                kept = drop_blocked(items, name)
+                status[name] = f"ok ({len(kept)} items" + (f", {len(items) - len(kept)} blocked)" if len(kept) < len(items) else ")")
+                log.info("source %s: %d items (%d blocked)", name, len(kept), len(items) - len(kept))
+                items = kept
             all_items.extend(items)
     return all_items, status
 
@@ -391,7 +427,7 @@ def cluster(items: list[dict]) -> list[dict]:
         # Primary item: highest-weight source, preferring non-HN (HN just links to the original)
         lead = max(members, key=lambda m: (m["weight"], m["source"] != "Hacker News", len(m["desc"])))
         stories.append({
-            "title": lead["title"], "url": lead["url"], "source": lead["source"],
+            "title": lead["title"], "url": lead["url"], "source": lead["source"], "label": display_label(lead),
             "sources": sorted({m["source"] for m in members}),
             "points": max(m["points"] for m in members), "comments": max(m["comments"] for m in members),
             "weight": max(m["weight"] for m in members), "published": max(m["published"] for m in members),
@@ -399,6 +435,15 @@ def cluster(items: list[dict]) -> list[dict]:
             "hn": next((m for m in members if m["source"] == "Hacker News"), None),
         })
     return stories
+
+
+def display_label(it: dict) -> str:
+    """Name shown on the widget. Aggregators (HN, Techmeme...) link elsewhere, so name the site actually linked."""
+    short = AGGREGATORS.get(it["source"])
+    host = url_host(it["url"])
+    if short is None or not host:
+        return it["source"]
+    return f"{host} via {short}"
 
 
 # --------------------------------------------------------------------------- ranking
@@ -426,7 +471,7 @@ def summary_line(s: dict) -> str:
     if s["hn"]:
         return f"{s['points']} points and {s['comments']} comments on Hacker News"
     others = [x for x in s["sources"] if x != s["source"]]
-    return truncate(f"Also covered by {', '.join(others)}", 100) if others else f"New from {s['source']}"
+    return truncate(f"Also covered by {', '.join(others)}", 100) if others else f"New from {s.get('label') or s['source']}"
 
 
 def rank_heuristic(stories: list[dict], cfg: dict, hours: float) -> list[dict]:
@@ -523,7 +568,7 @@ def atomic_write(path: Path, text: str, encoding: str = "utf-8") -> None:
 
 def story_source_label(p: dict) -> str:
     n = len(p.get("sources", []))
-    return p["source"] + (f" +{n - 1}" if n > 1 else "")
+    return (p.get("label") or p["source"]) + (f" +{n - 1}" if n > 1 else "")
 
 
 def write_inc(picks: list[dict], label: str, path: Path, top_n: int = 6, prefix: str = "",
@@ -600,7 +645,7 @@ def history_candidates(days: int) -> list[dict]:
                 items.append({"title": c["title"], "url": c["url"], "source": src, "desc": c.get("desc", ""),
                               "published": c["published"], "points": c.get("points", 0),
                               "comments": c.get("comments", 0), "weight": c.get("weight", 3)})
-    return items
+    return drop_blocked(items, "history")
 
 
 def name_vars(cfg: dict) -> dict:
@@ -639,7 +684,7 @@ def run_weekly(cfg: dict, ranker: str, sources: list[dict], out_dir: Path) -> No
         log.info("  W %.1f %s | %s", p.get("score", 0), p["title"][:70], "/".join(p.get("sources", [])))
     atomic_write(HISTORY_DIR / f"week-{datetime.now():%Y-%m-%d}.json", json.dumps(
         {"date": datetime.now().isoformat(timespec="seconds"), "days": days, "label": label,
-         "picks": [{k: p.get(k) for k in ("title", "url", "source", "sources", "why", "score", "score_parts")}
+         "picks": [{k: p.get(k) for k in ("title", "url", "source", "label", "sources", "why", "score", "score_parts")}
                    for p in picks]}, indent=2, ensure_ascii=False))
 
 
@@ -706,7 +751,7 @@ def main() -> int:
                          p.get("score_parts"))
             hist = {"date": datetime.now().isoformat(timespec="seconds"), "ranker": ranker, "label": label,
                     "sources": status, "stories_considered": len(stories),
-                    "picks": [{k: p.get(k) for k in ("title", "url", "source", "sources", "why", "score",
+                    "picks": [{k: p.get(k) for k in ("title", "url", "source", "label", "sources", "why", "score",
                                                      "score_parts", "points", "comments")} for p in picks],
                     # kept so the weekly brief can look back over the week
                     "candidates": [{"title": s_["title"], "url": s_["url"], "source": s_["source"],

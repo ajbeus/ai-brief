@@ -134,10 +134,13 @@ Each entry has:
 - optional `limit`
 - optional `ai_filter`, which keeps only items that mention AI (useful for general feeds like Techmeme)
 - `enabled`: set it to `false` to switch a source off without deleting it
+- optional `aggregator`: the source links out to other sites (Hacker News, Techmeme, TLDR AI), so the widget names the site actually linked, such as `reuters.com via Techmeme`. `short_name` sets the name used after "via" (Hacker News uses `HN`).
+
+`blocked_domains` (top of the file) lists user-generated sites such as reddit.com, x.com and twitter.com. Any item linking to one of them, or a subdomain, is dropped from every source, including stories saved in `brief_history` for the weekly brief. Hacker News text posts (Ask HN) are skipped too. Blocked items are listed in `fetch_news.log`.
 
 Notes on specific sources:
 - Anthropic and Meta AI publish no official RSS feed, so they use the community mirrors at github.com/Olshansk/rss-feeds.
-- The r/MachineLearning and r/LocalLLaMA feeds are included but disabled, because Reddit often refuses unauthenticated feed readers.
+- Only reputable sources are included: lab blogs, established outlets, arXiv and Hugging Face papers, and curated newsletters. There are no Reddit feeds.
 
 ## Customizing the look
 
